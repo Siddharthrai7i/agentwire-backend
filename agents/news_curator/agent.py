@@ -1,6 +1,6 @@
 import math
 from graph.state import ArticleState
-from services.llm import LLMAgentService
+from services.llm import LLMAgentService, sanitize_llm_output
 from config.settings import app_settings
 from services.prompt_manager import prompt_manager
 from config.logger import get_logger
@@ -69,7 +69,7 @@ def news_curator_node(state: ArticleState) -> ArticleState:
     llm_service_gen = LLMAgentService(temperature=0.4) # Slightly lower temperature for factual synthesis
     res_gen = llm_service_gen.llm.invoke(prompt)
     
-    content = res_gen.content.strip()
+    content = sanitize_llm_output(res_gen.content)
     rt = _read_time(content)
     
     logger.info(f"[AGENT] Generated {len(content.split())} words. Read time: {rt}")

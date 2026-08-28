@@ -2,7 +2,7 @@ import json
 import re
 import math
 from graph.state import ArticleState
-from services.llm import LLMAgentService
+from services.llm import LLMAgentService, sanitize_llm_output
 from services.database import DatabaseService
 from config.settings import app_settings
 from services.prompt_manager import prompt_manager
@@ -34,6 +34,7 @@ def technical_writer_node(state: ArticleState) -> ArticleState:
     # --- Step 1: Topic Selection (if not already strictly defined by State) ---
     topic = state.get("topic")
     subtopics = state.get("subtopics", "")
+    target_domain = state.get("domain")
     
     if not topic:
         # Pick domain
@@ -42,7 +43,7 @@ def technical_writer_node(state: ArticleState) -> ArticleState:
         valid_domains = {k: v for k, v in domain_dates.items() if k != "ainews"}
         
         sorted_domains = sorted(valid_domains.items(), key=lambda item: item[1])
-        target_domain = sorted_domains[0][0]
+        target_domain = sorted_domains[0][0] if sorted_domains else "ml"
         
         tags_config = app_settings.tags.model_dump()
         cat_label = tags_config.get(target_domain, {}).get("label", target_domain)
@@ -75,10 +76,11 @@ def technical_writer_node(state: ArticleState) -> ArticleState:
             
         logger.info(f"[AGENT] Picked Topic: {topic}")
     else:
-        target_domain = state.get("domain")
+        if not target_domain:
+            target_domain = "ml"
         tags_config = app_settings.tags.model_dump()
         cat_label = tags_config.get(target_domain, {}).get("label", target_domain)
-        logger.info(f"[AGENT] Topic already defined: {topic}")
+        logger.info(f"[AGENT] Topic already defined: {topic} (Domain: {target_domain})")
 
     # --- Step 2: Content Generation ---
 
@@ -98,7 +100,7 @@ def technical_writer_node(state: ArticleState) -> ArticleState:
     llm_service_gen = LLMAgentService(temperature=0.6)
     res_gen = llm_service_gen.llm.invoke(generation_prompt)
     
-    content = res_gen.content.strip()
+    content = sanitize_llm_output(res_gen.content)
     rt = _read_time(content)
     
     logger.info(f"[AGENT] Generated {len(content.split())} words. Read time: {rt}")

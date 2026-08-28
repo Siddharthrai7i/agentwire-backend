@@ -4,6 +4,9 @@ from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -29,16 +32,19 @@ except ImportError:
     pass
 
 # Initialize Sentry if configured
-import sentry_sdk
 sentry_dsn = os.getenv("SENTRY_DSN")
 if sentry_dsn:
-    sentry_sdk.init(
-        dsn=sentry_dsn,
-        traces_sample_rate=1.0,
-        _experiments={
-            "continuous_profiling_auto_start": True,
-        },
-    )
+    try:
+        import sentry_sdk
+        sentry_sdk.init(
+            dsn=sentry_dsn,
+            traces_sample_rate=1.0,
+            _experiments={
+                "continuous_profiling_auto_start": True,
+            },
+        )
+    except ImportError:
+        pass
 
 # Import compiled LangGraph instance
 from graph.graph import graph
@@ -48,6 +54,16 @@ app = FastAPI(
     description="REST API service to trigger the autonomous multi-agent blog generator via LangGraph.",
     version="1.0.0"
 )
+
+# Enable CORS for frontend clients
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 # ── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -171,6 +187,9 @@ def get_db():
     db = SessionLocal()
     try:
         yield db
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
@@ -196,3 +215,14 @@ def get_article(slug: str, db: Session = Depends(get_db)):
     if not article:
         raise HTTPException(status_code=404, detail=f"Article with slug '{slug}' not found.")
     return article.to_dict()
+
+# ── Static Frontend Serving ──────────────────────────────────────────────────
+FRONTEND_DIR = ROOT_DIR.parent / "agentwire-frontend"
+if not FRONTEND_DIR.exists():
+    FRONTEND_DIR = ROOT_DIR / "frontend"
+
+if FRONTEND_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
+
+
+

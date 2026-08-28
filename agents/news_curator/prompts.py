@@ -10,5 +10,11 @@ Extracted Live Search Context:
 
 Your task is to synthesize the extracted context above into a cohesive, highly engaging technical news roundup blog post in Markdown format.
 Focus on factual accuracy, properly summarizing the facts from the search context.
-Use a professional journalism tone, appropriate headers, and bold critical terms. Do not include a markdown codeblock around your entire response.
+Use a professional journalism tone, appropriate headers, and bold critical terms.
+
+STRICT OUTPUT FORMATTING RULES:
+- Output ONLY the final article text in clean Markdown, starting directly with the title (# Title).
+- Do NOT output any internal thinking process, reasoning steps (<think>...</think>), planning scratchpads, or self-reflection notes.
+- Do NOT include any meta-commentary, introductory text, or concluding remarks before or after the article.
+- Do NOT wrap the entire response in a markdown codeblock.
 """

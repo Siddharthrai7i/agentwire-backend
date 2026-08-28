@@ -7,7 +7,34 @@ from config.settings import app_settings
 from config.logger import get_logger
 from tools import TavilySearchTool, GuardianSearchTool
 
+import re
+
 logger = get_logger(__name__)
+
+
+def sanitize_llm_output(text: str) -> str:
+    """
+    Sanitizes LLM outputs by stripping internal reasoning blocks (<think>...</think>),
+    planning scratchpads ('Here's a thinking process:'), and meta-commentary.
+    """
+    if not text:
+        return ""
+
+    # 1. Remove explicit <think>...</think> XML blocks emitted by reasoning models (e.g. Qwen, DeepSeek)
+    cleaned = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL | re.IGNORECASE)
+
+    # 2. If there is a thinking preamble before the first H1 header (# Title), strip the preamble
+    if "# " in cleaned:
+        first_header_idx = cleaned.find("# ")
+        preamble = cleaned[:first_header_idx]
+        thinking_keywords = [
+            "thinking process", "analyze user input", "draft generation", 
+            "self-correction", "role:", "domain:", "topic/headline", "mental refinement"
+        ]
+        if any(kw in preamble.lower() for kw in thinking_keywords):
+            cleaned = cleaned[first_header_idx:]
+
+    return cleaned.strip()
 
 
 class LLMAgentService:
@@ -70,4 +97,21 @@ class LLMAgentService:
             prompt=system_prompt
         )
         return agent
-
+        
+    def get_custom_agent(self, tools: List[BaseTool], system_prompt: Optional[str] = None):
+        """
+        A flexible builder method to create a custom agent given an arbitrary set of OOP-based tools.
+        
+        Args:
+            tools (List[BaseTool]): A list of initialized classes inheriting from BaseTool.
+            system_prompt (Optional[str]): Context or behavioral instructions injected into the agent.
+            
+        Returns:
+            CompiledGraph: A customizable runnable LangGraph ReAct agent.
+        """
+        agent = create_react_agent(
+            model=self.llm,
+            tools=tools,
+            prompt=system_prompt
+        )
+        return agent

@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     UNSPLASH_API_KEY: str = ""
 
     # Constants / Defaults
-    GROQ_MODEL_NAME: str = "llama-3.3-70b-versatile"
+    GROQ_MODEL_NAME: str = "qwen/qwen3.6-27b"
     GROQ_TEMPERATURE: float = 1.0
 
     tags: TagSettings = Field(default_factory=TagSettings)

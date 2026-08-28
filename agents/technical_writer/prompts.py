@@ -118,8 +118,9 @@ It must be:
 
 OUTPUT RULES
 
-- Output only the blog post in Markdown
-- Do not include any commentary before or after the article
-- Do not wrap the entire response in a Markdown code block
-- Make the article substantial and in-depth
+- Output ONLY the final tutorial blog post in clean Markdown, starting directly with the title (# Title).
+- Do NOT output any internal thinking process, reasoning steps (<think>...</think>), planning scratchpads, or self-reflection notes.
+- Do NOT include any commentary, notes, or explanations before or after the article.
+- Do NOT wrap the entire response in a Markdown code block.
+- Make the article substantial, in-depth, and production-ready.
 """

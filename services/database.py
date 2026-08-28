@@ -46,8 +46,20 @@ class Article(Base):
 
 # Create Engine & Sessionmaker
 DATABASE_URL = app_settings.DATABASE_URL
-engine = create_engine(DATABASE_URL)
+try:
+    if DATABASE_URL.startswith("sqlite"):
+        engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+    else:
+        engine = create_engine(DATABASE_URL)
+    with engine.connect() as conn:
+        pass
+except Exception as e:
+    logger.warning(f"[DB] Primary database connection failed ({e}). Falling back to local SQLite 'agentwire.db'.")
+    DATABASE_URL = "sqlite:///./agentwire.db"
+    engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
 
 
 class DatabaseService:
@@ -72,32 +84,42 @@ class DatabaseService:
         """
         Scans all domains (from config tags) and returns the latest update dates from the DB.
         """
-        latest_dates = {}
-        for domain_slug in app_settings.tags.model_dump().keys():
-            if domain_slug == "ainews":
-                continue
-            
-            # Query the max date for the current domain
-            result = self.db.query(func.max(Article.date)).filter(Article.domain == domain_slug).scalar()
-            latest_dates[domain_slug] = result if result else "Never"
-        return latest_dates
+        try:
+            latest_dates = {}
+            for domain_slug in app_settings.tags.model_dump().keys():
+                if domain_slug == "ainews":
+                    continue
+                
+                # Query the max date for the current domain
+                result = self.db.query(func.max(Article.date)).filter(Article.domain == domain_slug).scalar()
+                latest_dates[domain_slug] = result if result else "Never"
+            return latest_dates
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"[DB ERROR] get_all_domains_last_updated failed: {e}")
+            return {}
 
     def get_recent_history(self, domain: str, limit: int = 3) -> List[Dict[str, Any]]:
         """
         Fetches the N most recent articles for a specific domain to give prompting context.
         """
-        articles = (
-            self.db.query(Article)
-            .filter(Article.domain == domain)
-            .order_by(Article.date.desc(), Article.id.desc())
-            .limit(limit)
-            .all()
-        )
-        return [{
-            "title": a.title,
-            "topic": a.topic,
-            "subtopics": a.subtopics
-        } for a in articles]
+        try:
+            articles = (
+                self.db.query(Article)
+                .filter(Article.domain == domain)
+                .order_by(Article.date.desc(), Article.id.desc())
+                .limit(limit)
+                .all()
+            )
+            return [{
+                "title": a.title,
+                "topic": a.topic,
+                "subtopics": a.subtopics
+            } for a in articles]
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"[DB ERROR] get_recent_history failed: {e}")
+            return []
 
     def save_article(
         self,
