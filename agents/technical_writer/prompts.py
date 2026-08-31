@@ -38,8 +38,6 @@ Return the result strictly as valid JSON with no extra text:
 """
 
 
-
-
 TECHNICAL_WRITER_GENERATION_PROMPT = """
 You are a senior technical writer, developer educator, and software architect.
 

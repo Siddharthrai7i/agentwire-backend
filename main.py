@@ -1,61 +1,38 @@
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from datetime import datetime, timezone, timedelta
-from typing import Optional, List
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Depends
+from typing import List, Optional
+
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-# Import database services
-from services.database import engine, Base, SessionLocal, Article
-from config.logger import get_logger
+from models.user import User
+from services.auth import get_current_user
 
-logger = get_logger(__name__)
-
-# Initialize tables
-Base.metadata.create_all(bind=engine)
-
-# Ensure root directory is in sys.path to resolve module imports correctly
 ROOT_DIR = Path(__file__).parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-# Load Environment Variables
-try:
-    from dotenv import load_dotenv
-    load_dotenv(dotenv_path=ROOT_DIR / ".env")
-except ImportError:
-    pass
 
-# Initialize Sentry if configured
-sentry_dsn = os.getenv("SENTRY_DSN")
-if sentry_dsn:
-    try:
-        import sentry_sdk
-        sentry_sdk.init(
-            dsn=sentry_dsn,
-            traces_sample_rate=1.0,
-            _experiments={
-                "continuous_profiling_auto_start": True,
-            },
-        )
-    except ImportError:
-        pass
+from config.logger import get_logger
+from routers.auth import router as auth_router
+from services.database import Article, Base, SessionLocal, engine, get_db
 
-# Import compiled LangGraph instance
+logger = get_logger(__name__)
+
 from graph.graph import graph
 
 app = FastAPI(
     title="AgentWire API Backend",
     description="REST API service to trigger the autonomous multi-agent blog generator via LangGraph.",
-    version="1.0.0"
+    version="1.0.0",
 )
 
-# Enable CORS for frontend clients
+app.include_router(auth_router)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -65,38 +42,13 @@ app.add_middleware(
 )
 
 
-# ── Schemas ──────────────────────────────────────────────────────────────────
+from schemas import GenerateRequest, GenerateResponse
 
-class GenerateRequest(BaseModel):
-    domain: Optional[str] = Field(
-        default=None,
-        description="Target domain/category (e.g. 'ml', 'dl', 'nlp', 'cv', 'statistics', 'genai', 'ainews')"
-    )
-    topic: Optional[str] = Field(
-        default=None,
-        description="Override topic. If not provided, agents will query history/sourcing APIs to auto-select."
-    )
-    dry_run: bool = Field(
-        default=False,
-        description="Dry run mode. Skip actual LLM completions and file storage uploads."
-    )
-    date: Optional[str] = Field(
-        default=None,
-        description="Target date in YYYY-MM-DD format (defaults to current date in IST)."
-    )
-
-class GenerateResponse(BaseModel):
-    message: str
-    status: str
-    details: dict
-
-# ── Helper ───────────────────────────────────────────────────────────────────
 
 def get_today_ist() -> str:
     ist = timezone(timedelta(hours=5, minutes=30))
     return datetime.now(ist).strftime("%Y-%m-%d")
 
-# ── Endpoints ────────────────────────────────────────────────────────────────
 
 @app.get("/health")
 def health_check():
@@ -104,22 +56,26 @@ def health_check():
     return {
         "status": "healthy",
         "service": "AgentWire-Backend",
-        "timestamp": datetime.now(timezone.utc).isoformat()
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
+
 @app.post("/generate", response_model=GenerateResponse, status_code=200)
-def generate_blog(request: GenerateRequest):
+def generate_blog(
+    request: GenerateRequest, current_user: User = Depends(get_current_user)
+):
     """
     Synchronously triggers the multi-agent graph pipeline.
     This will block the response until the validation and compilation completes.
     """
     date_str = request.date or get_today_ist()
-    
+
     initial_state = {
         "date": date_str,
         "dry_run": request.dry_run,
+        "user_id": current_user.id,
     }
-    
+
     if request.domain:
         initial_state["domain"] = request.domain
     if request.topic:
@@ -141,18 +97,24 @@ def generate_blog(request: GenerateRequest):
                 "read_time": final_state.get("read_time", "N/A"),
                 "slug": final_state.get("slug", "N/A"),
                 "md_path": final_state.get("md_path", "N/A"),
-                "dry_run": request.dry_run
-            }
+                "dry_run": request.dry_run,
+            },
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Graph execution failed: {str(e)}")
 
+
 @app.post("/generate/async", status_code=202)
-def generate_blog_async(request: GenerateRequest, background_tasks: BackgroundTasks):
+def generate_blog_async(
+    request: GenerateRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+):
     """
     Triggers the multi-agent graph asynchronously in the background.
     Returns immediately with an 'accepted' status.
     """
+
     def run_graph_task(state_data: dict, thread_conf: dict):
         try:
             logger.info(f"[Async Queue] Starting generation for target: {state_data}")
@@ -162,11 +124,8 @@ def generate_blog_async(request: GenerateRequest, background_tasks: BackgroundTa
             logger.error(f"[Async Queue Error] Execution failed: {err}")
 
     date_str = request.date or get_today_ist()
-    state = {
-        "date": date_str,
-        "dry_run": request.dry_run,
-    }
-    
+    state = {"date": date_str, "dry_run": request.dry_run, "user_id": current_user.id}
+
     if request.domain:
         state["domain"] = request.domain
     if request.topic:
@@ -179,32 +138,30 @@ def generate_blog_async(request: GenerateRequest, background_tasks: BackgroundTa
     return {
         "message": "Blog generation task successfully queued in the background.",
         "status": "accepted",
-        "thread_id": thread_id
+        "thread_id": thread_id,
     }
 
 
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    except Exception:
-        db.rollback()
-        raise
-    finally:
-        db.close()
-
-@app.get("/articles")
-def list_articles(category: Optional[str] = None, db: Session = Depends(get_db)):
-    """
-    List all articles saved in the database.
-    Optionally filter by category/domain (e.g. ?category=ml).
-    """
-    query = db.query(Article)
+@app.get("/articles/me")
+def list_articles(
+    category: Optional[str] = None,
+    my_articles: Optional[bool] = False,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = (
+        db.query(Article)
+        .filter(Article.user_id == current_user.id)
+        .order_by(Article.date.desc())
+    )
     if category:
         query = query.filter(Article.domain == category)
-    
+    # elif my_articles and current_user:
+    #     query = query.filter(Article.user_id == current_user.id)
+
     articles = query.order_by(Article.date.desc(), Article.id.desc()).all()
     return [a.to_dict() for a in articles]
+
 
 @app.get("/articles/{slug}")
 def get_article(slug: str, db: Session = Depends(get_db)):
@@ -213,16 +170,37 @@ def get_article(slug: str, db: Session = Depends(get_db)):
     """
     article = db.query(Article).filter(Article.slug == slug).first()
     if not article:
-        raise HTTPException(status_code=404, detail=f"Article with slug '{slug}' not found.")
+        raise HTTPException(
+            status_code=404, detail=f"Article with slug '{slug}' not found."
+        )
     return article.to_dict()
 
-# ── Static Frontend Serving ──────────────────────────────────────────────────
+
+@app.delete("/articles/{slug}")
+def delete_article(
+    slug: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    article = db.query(Article).filter(Article.slug == slug).first()
+
+    if not article:
+        raise HTTPException(
+            status_code=404, detail=f"Article with slug '{slug}' not found."
+        )
+    if article.user_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=403, detail="You are not authorized to delete this article."
+        )
+
+    db.delete(article)
+    db.commit()
+    return {"message": "Article deleted successfully."}
+
+
 FRONTEND_DIR = ROOT_DIR.parent / "agentwire-frontend"
 if not FRONTEND_DIR.exists():
     FRONTEND_DIR = ROOT_DIR / "frontend"
 
 if FRONTEND_DIR.exists():
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
-
-
-

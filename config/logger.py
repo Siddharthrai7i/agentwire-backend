@@ -6,8 +6,10 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).parent.parent
 LOG_FILE = ROOT_DIR / "agentwire.log"
 
+
 class ColoredFormatter(logging.Formatter):
     """Custom logging Formatter that prints standard console logs in green color."""
+
     GREEN = "\033[92m"
     RESET = "\033[0m"
 
@@ -15,17 +17,18 @@ class ColoredFormatter(logging.Formatter):
         formatted = super().format(record)
         return f"{self.GREEN}{formatted}{self.RESET}"
 
+
 def setup_logging():
     """Sets up standard logging configuration for the AgentWire application."""
     # Define formatter
     formatter = logging.Formatter(
         fmt="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S"
+        datefmt="%Y-%m-%d %H:%M:%S",
     )
 
     colored_formatter = ColoredFormatter(
         fmt="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S"
+        datefmt="%Y-%m-%d %H:%M:%S",
     )
 
     # Console Handler
@@ -49,8 +52,10 @@ def setup_logging():
     root_logger.addHandler(console_handler)
     root_logger.addHandler(file_handler)
 
+
 # Initialize logging when module is imported
 setup_logging()
+
 
 def get_logger(name: str) -> logging.Logger:
     """Obtains a named logger instance."""

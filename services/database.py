@@ -1,50 +1,27 @@
 import json
-from typing import Optional, List, Dict, Any
-from sqlalchemy import create_engine, Column, Integer, String, Text, JSON, DateTime, func
-from sqlalchemy.orm import declarative_base, sessionmaker
-from datetime import datetime
+from typing import Any, Dict, List, Optional
 
-from config.settings import app_settings
+from sqlalchemy import create_engine, func
+from sqlalchemy.orm import sessionmaker
+
 from config.logger import get_logger
+from config.settings import app_settings
+from models import Article, Base, User
 
 logger = get_logger(__name__)
 
-Base = declarative_base()
 
-class Article(Base):
-    """SQLAlchemy model for the articles table."""
-    __tablename__ = "articles"
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    domain = Column(String(50), nullable=False, index=True)
-    topic = Column(String(255), nullable=False)
-    subtopics = Column(Text, default="")
-    title = Column(String(255), nullable=False)
-    description = Column(Text, default="")
-    content = Column(Text, nullable=False)  # Stores the full raw markdown text
-    date = Column(String(20), nullable=False)  # Format: YYYY-MM-DD
-    tags = Column(JSON, default=list)  # List of string tags
-    read_time = Column(String(20), nullable=False)
-    slug = Column(String(255), nullable=False, unique=True, index=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
 
-    def to_dict(self) -> Dict[str, Any]:
-        """Convert the article model to a dictionary representation matching the original JSON structure."""
-        return {
-            "id": self.slug,
-            "category": self.domain,
-            "topic": self.topic,
-            "subtopics": self.subtopics,
-            "title": self.title,
-            "description": self.description,
-            "date": self.date,
-            "tags": self.tags,
-            "readTime": self.read_time,
-            "file": f"db://articles/{self.slug}",
-            "content": self.content
-        }
-
-# Create Engine & Sessionmaker
 DATABASE_URL = app_settings.DATABASE_URL
 try:
     if DATABASE_URL.startswith("sqlite"):
@@ -54,12 +31,13 @@ try:
     with engine.connect() as conn:
         pass
 except Exception as e:
-    logger.warning(f"[DB] Primary database connection failed ({e}). Falling back to local SQLite 'agentwire.db'.")
+    logger.warning(
+        f"[DB] Primary database connection failed ({e}). Falling back to local SQLite 'agentwire.db'."
+    )
     DATABASE_URL = "sqlite:///./agentwire.db"
     engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
 
 
 class DatabaseService:
@@ -89,9 +67,13 @@ class DatabaseService:
             for domain_slug in app_settings.tags.model_dump().keys():
                 if domain_slug == "ainews":
                     continue
-                
+
                 # Query the max date for the current domain
-                result = self.db.query(func.max(Article.date)).filter(Article.domain == domain_slug).scalar()
+                result = (
+                    self.db.query(func.max(Article.date))
+                    .filter(Article.domain == domain_slug)
+                    .scalar()
+                )
                 latest_dates[domain_slug] = result if result else "Never"
             return latest_dates
         except Exception as e:
@@ -111,11 +93,10 @@ class DatabaseService:
                 .limit(limit)
                 .all()
             )
-            return [{
-                "title": a.title,
-                "topic": a.topic,
-                "subtopics": a.subtopics
-            } for a in articles]
+            return [
+                {"title": a.title, "topic": a.topic, "subtopics": a.subtopics}
+                for a in articles
+            ]
         except Exception as e:
             self.db.rollback()
             logger.error(f"[DB ERROR] get_recent_history failed: {e}")
@@ -132,7 +113,8 @@ class DatabaseService:
         date: str,
         tags: List[str],
         read_time: str,
-        slug: str
+        slug: str,
+        user_id: Optional[int] = None,
     ) -> bool:
         """
         Saves an article to the PostgreSQL database.
@@ -140,8 +122,10 @@ class DatabaseService:
         """
         try:
             # Check if an article with this slug already exists
-            existing_article = self.db.query(Article).filter(Article.slug == slug).first()
-            
+            existing_article = (
+                self.db.query(Article).filter(Article.slug == slug).first()
+            )
+
             if existing_article:
                 # Update existing article
                 existing_article.domain = domain
@@ -153,6 +137,8 @@ class DatabaseService:
                 existing_article.date = date
                 existing_article.tags = tags
                 existing_article.read_time = read_time
+                if user_id is not None:
+                    existing_article.user_id = user_id
                 logger.info(f"[DB] Updating existing article with slug: {slug}")
             else:
                 # Insert new article
@@ -166,11 +152,12 @@ class DatabaseService:
                     date=date,
                     tags=tags,
                     read_time=read_time,
-                    slug=slug
+                    slug=slug,
+                    user_id=user_id,
                 )
                 self.db.add(new_article)
                 logger.info(f"[DB] Saving new article to database: {slug}")
-                
+
             self.db.commit()
             return True
         except Exception as e:
