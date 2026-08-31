@@ -21,6 +21,10 @@ sentry-sdk = "^2.0.0"
 openpyxl = "^3.1.5"
 pandas = "^3.0.1"
 opik = "*"
+passlib = {extras = ["bcrypt"], version = "^1.7.4"}
+python-jose = {extras = ["cryptography"], version = "^3.5.0"}
+black = "^26.5.1"
+isort = "^9.0.1"
 
 [tool.poetry.group.dev.dependencies]
 ipykernel = "^7.2.0"

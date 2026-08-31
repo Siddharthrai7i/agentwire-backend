@@ -1,18 +1,20 @@
-from typing import TypedDict, List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional, TypedDict
+
 
 class ArticleState(TypedDict, total=False):
     # Core Metadata
+    user_id: Optional[int]
     domain: str
     topic: str
     subtopics: str
     date: str
     schedule: Dict[str, Any]
     dry_run: bool
-    
+
     # News Context
     recent_blogs: List[str]
     news_data: str
-    
+
     # Generation State
     title: str
     description: str
@@ -20,11 +22,11 @@ class ArticleState(TypedDict, total=False):
     slug: str
     content: str
     read_time: str
-    
+
     # Validation Loop
     validator_feedback: str
     revision_count: int
     revision_needed: bool
-    
+
     # Final Output
     md_path: str

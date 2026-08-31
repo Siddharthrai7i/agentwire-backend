@@ -1,6 +1,8 @@
 from typing import Dict
+
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class TagSettings(BaseModel):
     ml: Dict[str, str] = {"label": "Machine Learning", "shortLabel": "ML"}
@@ -11,25 +13,25 @@ class TagSettings(BaseModel):
     genai: Dict[str, str] = {"label": "Generative AI", "shortLabel": "Gen AI"}
     ainews: Dict[str, str] = {"label": "AI News", "shortLabel": "AI News"}
 
+
 class Settings(BaseSettings):
     # Flat Environment variables
     GROQ_API_KEY: str
     DATABASE_URL: str
-    
+
     TAVILY_API_KEY: str = ""
     GUARDIAN_API_KEY: str = ""
     UNSPLASH_API_KEY: str = ""
 
     # Constants / Defaults
-    GROQ_MODEL_NAME: str = "llama-3.3-70b-versatile"
+    GROQ_MODEL_NAME: str = "qwen/qwen3.6-27b"
     GROQ_TEMPERATURE: float = 1.0
 
     tags: TagSettings = Field(default_factory=TagSettings)
 
     model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore"
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
+
 
 app_settings = Settings()
